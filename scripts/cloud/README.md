@@ -84,3 +84,16 @@ setup and the upload):
 
 Without `OSS_DEST`, `bash scripts/cloud/run_cr4.sh` with `DEADLINE_EPOCH` runs as the other runners do, and the
 results must be downloaded before the release.
+
+## Unattended start (ECS user data)
+
+`userdata_cr4.sh` does the steps above without logging in: give it as the user data of a new Ubuntu 24.04
+instance after filling in its `@...@` fields (bucket, prefix, role, region, bundle name, deadline in Unix
+seconds). The bundle must be in `oss://<bucket>/<prefix>/bundles/`, so the role also needs `oss:GetObject` on
+`acs:oss:*:*:<bucket>/<prefix>/bundles/*`. On first boot the script installs the CLI, fetches the bundle,
+installs the versions locked in `uv.lock` from the Alibaba Cloud PyPI mirror, writes the test file to
+`_preflight/` and starts `run_cr4.sh` as the systemd unit `gasim-cr4` (powers off when done). Its log goes to
+`oss://<bucket>/<prefix>/_bootstrap/<instance>-started.log`, or `-failed.log` (and the instance powers off).
+It doesn't use `uv sync`: that downloads from the files.pythonhosted.org addresses in `uv.lock`, which stalled
+for 20 minutes on an instance in cn-shanghai. For a manual start in a mainland region, install the environment
+the way step 3 of the script does before running `start_cr4.sh`.
