@@ -36,3 +36,14 @@ mf_hall"` adds the hall. Each step writes its own folder under `output/cloud/<ru
 (`checks`, then one per room), so the matrix is spread over the `matrix.csv` files of the steps. Expected
 well under one hour on 32 vCPU without the hall; schedule the instance release accordingly (90 minutes
 leaves room for the setup).
+
+# BRAS CR4 cloud run (external benchmark)
+
+Same instance type and the same steps 1-5 as above, with `bash scripts/cloud/run_cr4.sh` in step 4. The bundle
+holds the repository and `data/bras_cr4/` (the two models made by `scripts/bras_obj_to_3dm.py` from the dataset
+OBJ, the positions and the measured parameters). The runner checks the inputs, then runs source S1 and source S2
+as two steps (841,440 rays each, image sources to order 2, 4.0 s traced, seed 1) into
+`output/cloud/<run>/bras_cr4/`: `S1/` and `S2/` (result.npz, histograms.csv, parameters.csv, run_info.json),
+and the combined `parameters.csv` and `comparison.csv`, rewritten after each source. Expected about 35 minutes
+per source on 32 vCPU (a lecture-hall run took 2.2 s there against 4.6 s on a 10-core Apple M4, and CR4 took
+75 minutes per source on the M4); a 2-hour release window leaves room for setup and download.
