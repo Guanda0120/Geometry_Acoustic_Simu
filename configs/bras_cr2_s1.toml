@@ -1,0 +1,25 @@
+# BRAS CR2 seminar room, source S1: simplified model of Dijkman, Hoekstra & Hornikx (2025), dataset
+# doi:10.5281/zenodo.15396530 (CC BY 4.0). The model is converted from the dataset OBJ with
+# scripts/bras_obj_to_3dm.py and lives outside the repository, like the reference values (../data/bras_cr2).
+
+[room]
+model = "../data/bras_cr2/gasim/BRAS_CR2_S1.3dm"
+
+[materials]  # random-incidence absorption and scattering, octave = mean of the dataset's three 1/3 octaves
+mat_CR2_ceiling  = { absorption = [0.0857, 0.0937, 0.0523, 0.0480, 0.0470, 0.0640], scattering = [0.0740, 0.1053, 0.1487, 0.2100, 0.2973, 0.4190] }
+mat_CR2_concrete = { absorption = [0.0917, 0.0687, 0.0543, 0.0580, 0.0587, 0.0440], scattering = [0.0500, 0.0500, 0.0500, 0.0603, 0.0853, 0.1210] }
+mat_CR2_floor    = { absorption = [0.0790, 0.0813, 0.0697, 0.0653, 0.0623, 0.0433], scattering = [0.0500, 0.0500, 0.0500, 0.0507, 0.0663, 0.0940] }
+mat_CR2_glass    = { absorption = [0.1877, 0.0863, 0.0457, 0.0603, 0.1050, 0.0580], scattering = [0.0500, 0.0500, 0.0500, 0.0500, 0.0547, 0.0763] }  # mat_CR2_windows.csv
+mat_CR2_plaster  = { absorption = [0.0393, 0.0437, 0.0407, 0.0443, 0.0477, 0.0367], scattering = [0.0500, 0.0500, 0.0507, 0.0663, 0.0943, 0.1323] }
+
+[simulation]  # experiments/bras_cr2.py sets the rays (100 per m3) and may change the other settings
+rays = 14640
+ism_order = 3
+receiver_radius = 0.2
+time_step = 0.001
+max_time = 4.0
+seed = 1
+
+[air]
+temperature = 20.0
+humidity = 50.0
