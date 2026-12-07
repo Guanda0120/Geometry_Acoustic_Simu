@@ -160,6 +160,37 @@ def test_scenarios_runs(tmp_path, monkeypatch):
     sys.modules.pop('scenarios')
 
 
+@pytest.mark.skipif(not Path('../data/bras_cr4/gasim/BRAS_CR4_S1.3dm').exists(),
+                    reason='needs the BRAS CR4 models and data in ../data/bras_cr4')
+def test_bras_cr4_runs(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend('experiments')
+    from bras_cr4 import main
+    assert main(['--sources', 'S1', '--rays-per-m3', '0.2', '--ism-order', '1', '--output', str(tmp_path)]) == 0
+    for name in ('S1/result.npz', 'S1/histograms.csv', 'S1/parameters.csv', 'S1/run_info.json',
+                 'parameters.csv', 'comparison.csv'):
+        assert (tmp_path / name).exists()
+    with (tmp_path / 'parameters.csv').open() as file:
+        rows = file.read().splitlines()
+    assert rows[0] == 'source,receiver,band,T20,T30,EDT,C50,C80,D50' and len(rows) == 1 + 5 * 6
+    sys.modules.pop('bras_cr4')
+
+
+@pytest.mark.skipif(not Path('../data/bras_cr2/gasim/BRAS_CR2_S1.3dm').exists(),
+                    reason='needs the BRAS CR2 models and data in ../data/bras_cr2')
+def test_bras_cr2_runs(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend('experiments')
+    from bras_cr2 import main
+    assert main(['--sources', 'S1', '--rays-per-m3', '2', '--ism-order', '1', '--output', str(tmp_path)]) == 0
+    for name in ('S1/result.npz', 'S1/histograms.csv', 'S1/parameters.csv', 'S1/run_info.json',
+                 'parameters.csv', 'comparison.csv'):
+        assert (tmp_path / name).exists()
+    with (tmp_path / 'comparison.csv').open() as file:
+        header, *rows = file.read().splitlines()
+    assert 'T30_corrected_alpha_d' in header.split(',') and len(rows) == 6
+    sys.modules.pop('bras_cr2')
+    sys.modules.pop('bras_cr4', None)
+
+
 def test_anchored_prediction_cancels_absorption_missing_in_both_states(monkeypatch):
     monkeypatch.syspath_prepend('experiments')
     from renovation import anchored, calibration_step, missing_area
