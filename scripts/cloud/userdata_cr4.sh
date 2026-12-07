@@ -41,6 +41,14 @@ on_exit() {
 trap on_exit EXIT
 echo "gasim CR4 bootstrap on $INSTANCE_ID at $(date -u +%FT%TZ), deadline $DEADLINE_EPOCH"
 
+# 0. No automatic upgrades or service restarts while the run is on: after an unattended upgrade, needrestart
+# restarted the run's systemd unit (CR4 S2 on 2026-12-07 lost 32 minutes; on 2026-12-06 the restart most likely
+# fired the run's exit trap, which powered the instance off before the upload).
+mkdir -p /etc/needrestart/conf.d
+printf '%s\n' '$nrconf{restart} = "l";' '$nrconf{override_rc}{qr(^gasim)} = 0;' \
+    > /etc/needrestart/conf.d/90-gasim.conf
+systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service || true
+
 # 1. Alibaba Cloud CLI
 tmp="$(mktemp -d)"
 curl -fsSL --retry 3 https://aliyuncli.alicdn.com/aliyun-cli-linux-latest-amd64.tgz -o "$tmp/aliyun.tgz"
