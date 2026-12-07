@@ -3,8 +3,9 @@
 # The instance needs a RAM role that may read the bundle and write under the result prefix. The launcher fills
 # in the @...@ fields. Steps: install the Alibaba Cloud CLI, fetch and unpack the bundle from OSS, install uv
 # and the versions locked in uv.lock from the Alibaba Cloud PyPI mirror into a Python 3.12 environment,
-# write a test file to OSS, then run scripts/cloud/run_cr4.sh as its own systemd unit, which uploads the
-# results and powers off.
+# write a test file to OSS, then run scripts/cloud/run_cr4.sh for the sources in @SOURCES@ as its own systemd
+# unit, which uploads the results; a watcher unit uploads a health log every 2 minutes and powers off after a
+# successful final upload.
 # If any step before the run fails, the log goes to <prefix>/_bootstrap/ and the instance powers off.
 set -euo pipefail
 BUCKET='@BUCKET@'
@@ -13,6 +14,7 @@ ROLE='@ROLE@'
 REGION='@REGION@'
 BUNDLE_KEY='@BUNDLE_KEY@'
 DEADLINE_EPOCH='@DEADLINE_EPOCH@'
+SOURCES='@SOURCES@'  # e.g. S1 S2, or S2 alone
 
 LOG=/var/log/gasim-bootstrap.log
 exec > >(tee -a "$LOG") 2>&1
@@ -70,7 +72,8 @@ uv pip install --python .venv/bin/python --index-url "$MIRROR" -r /root/requirem
 uv pip install --python .venv/bin/python --index-url "$MIRROR" --no-deps -e .
 .venv/bin/python -c "import gasim, numba, rhino3dm"
 
-# 4. Upload check, then the run as its own unit so it outlives cloud-init
+# 4. Upload check, then the run as its own unit so it outlives cloud-init. The run itself does not power off
+# (SHUTDOWN_WHEN_DONE=0); the watcher of step 5 does, and only after a successful final upload.
 source scripts/cloud/oss.sh
 export OSS_DEST="oss://$BUCKET/$PREFIX" OSS_ROLE="$ROLE" OSS_REGION="$REGION"
 mkdir -p output/cloud
@@ -78,8 +81,8 @@ echo "Upload check from $INSTANCE_ID at $(date -u +%FT%TZ)" > output/preflight.t
 oss_cp output/preflight.txt "$OSS_DEST/_preflight/$INSTANCE_ID.txt"
 systemd-run --unit=gasim-cr4 --working-directory="$PWD" \
     --setenv=DEADLINE_EPOCH="$DEADLINE_EPOCH" --setenv=OSS_DEST="$OSS_DEST" --setenv=OSS_ROLE="$ROLE" \
-    --setenv=OSS_REGION="$REGION" --setenv=SHUTDOWN_WHEN_DONE=1 --setenv=PATH="$PATH" --setenv=HOME=/root \
-    bash scripts/cloud/run_cr4.sh
+    --setenv=OSS_REGION="$REGION" --setenv=SOURCES="$SOURCES" --setenv=SHUTDOWN_WHEN_DONE=0 \
+    --setenv=PATH="$PATH" --setenv=HOME=/root bash scripts/cloud/run_cr4.sh
 # The run has started once it has written its run folder (after its input checks)
 for _ in $(seq 120); do
     if [[ -f output/cloud/latest-run.txt ]] || ! systemctl is-active --quiet gasim-cr4; then break; fi
@@ -91,4 +94,44 @@ if [[ ! -f output/cloud/latest-run.txt ]]; then
 fi
 handed_over=1
 echo "Run started as systemd unit gasim-cr4: $(cat output/cloud/latest-run.txt)"
+# 5. Watcher: every 2 minutes append memory, disk, load, the run's last log lines and kernel messages to
+# /var/log/gasim-health.log and upload it to <prefix>/_bootstrap/<instance>-health.log. When the run has ended,
+# add its journal and the health log to the run folder and upload the folder again; power off only if that
+# worked, otherwise stay on (for Cloud Assistant) until the scheduled release.
+cat > /root/gasim-watch.sh <<'WATCH'
+#!/bin/bash
+set -u
+cd /root/gasim/Geometry_Acoustic_Simu
+source scripts/cloud/oss.sh
+run_dir="$(cat output/cloud/latest-run.txt)"
+health=/var/log/gasim-health.log
+remote="${OSS_DEST%/}/_bootstrap/$INSTANCE_ID-health.log"
+while true; do
+    {
+        echo "=== $(date -u +%FT%TZ)  run unit: $(systemctl is-active gasim-cr4)"
+        uptime
+        free -m
+        df -h / | tail -1
+        ps -eo pid,rss,pcpu,etime,args --sort=-rss | head -4 | cut -c1-160
+        tail -n 2 "$run_dir"/bras_cr4/run_*.log 2> /dev/null
+        dmesg -T 2> /dev/null | grep -i -E "oom|killed process|out of memory|panic|segfault|hung" | tail -3
+    } >> "$health" 2>&1
+    oss_cp "$health" "$remote" > /dev/null 2>&1 || true
+    if ! systemctl is-active --quiet gasim-cr4; then break; fi
+    sleep 120
+done
+journalctl -u gasim-cr4 --no-pager > "$run_dir/journal.txt" 2>&1
+cp "$health" "$run_dir/health.log"
+if oss_cp "$run_dir" "${OSS_DEST%/}/$(basename "$run_dir")/" -r >> "$health" 2>&1; then
+    echo "$(date -u +%FT%TZ) final upload ok" >> "$health"
+    oss_cp "$health" "$remote" > /dev/null 2>&1 || true
+    if [[ "${SHUTDOWN_WHEN_DONE:-0}" == 1 ]]; then shutdown -h +1; fi
+else
+    echo "$(date -u +%FT%TZ) final upload failed: staying on until the release" >> "$health"
+    oss_cp "$health" "$remote" > /dev/null 2>&1 || true
+fi
+WATCH
+systemd-run --unit=gasim-watch --setenv=OSS_DEST="$OSS_DEST" --setenv=OSS_ROLE="$ROLE" \
+    --setenv=OSS_REGION="$REGION" --setenv=INSTANCE_ID="$INSTANCE_ID" --setenv=SHUTDOWN_WHEN_DONE=1 \
+    --setenv=PATH="$PATH" --setenv=HOME=/root bash /root/gasim-watch.sh
 upload_log started
